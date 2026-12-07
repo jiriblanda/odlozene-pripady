@@ -175,7 +175,7 @@ async function officeHandler(b,res,get,put,now){
   let g=await readJson(get,key);if(!g)return err(404,'Kancelář nenalezena.');let o=g.data,m=member(o,b.token);
   if(b.action==='officejoin'&&!m){let name=clean(b.name,32);if(!name)return err(400,'Zadej jméno.');if(o.members.some(x=>x.name.toLowerCase()===name.toLowerCase()))return err(409,'Toto jméno už je obsazené. Použij původní přihlášení.');if(o.members.length>=OFFICE_CAPACITY)return err(409,'Kancelář má již tři členy.');newMember=newMember||{id:newKey(),name,token:newKey()};o.members.push(newMember);m=newMember}
   if(!m)return err(403,'Přihlas se do kanceláře.');
-  if(b.action==='officeget'||b.action==='officejoin'&&!newMember)return res.json({office:officeView(o,m),token:m.token});
+  if(b.action==='officeget'||b.action==='officejoin'&&!newMember){let v=officeView(o,m);v.presence=await centralPresence(get,b.officeId,o.members,o.radio?.presence,now,put,m.id);return res.json({office:v,token:m.token})}
   let c=o.cases.find(x=>x.id===b.caseId&&(!x.deletedAt||b.action==='officerestore'));
   if(b.action==='officepeek'){
    if(!c)return err(404,'Spis nenalezen.');let room=await readJson(get,'campaign/'+c.room+'.json');if(!room)return err(404,'Spis není dostupný.');
@@ -207,20 +207,25 @@ async function officeHandler(b,res,get,put,now){
  }
  return err(409,'Současná změna. Zkus akci znovu.')
 }
-async function centralPresence(get,officeId,members,legacy,now){
+async function centralPresence(get,officeId,members,legacy,now,put,self){
  const result=Object.assign(Object.create(null),legacy||{});
- await Promise.all(members.map(async m=>{try{let p=await readJson(get,'office-presence/'+officeId+'/'+m.id+'.json');if(Number.isFinite(p?.data?.at)&&p.data.at<=now+10000)result[m.name]=Math.max(result[m.name]||0,p.data.at)}catch(e){console.warn('Presence read unavailable:',e?.name||'Error')}}));
+ await Promise.all(members.map(async m=>{
+  const key='office-presence/'+officeId+'/'+m.id+'.json';
+  let at=0;
+  try{let p=await readJson(get,key);if(Number.isFinite(p?.data?.at)&&p.data.at<=now+10000)at=p.data.at}catch(e){console.warn('Presence read unavailable:',e?.name||'Error')}
+  if(m.id===self&&put&&now-at>=20000){try{await put(key,JSON.stringify({at:now}),{...opts,allowOverwrite:true});at=now}catch(e){console.warn('Presence write unavailable:',e?.name||'Error')}}
+  if(at)result[m.name]=Math.max(result[m.name]||0,at)
+ }));
  return Object.fromEntries(Object.entries(result).filter(([name,at])=>members.some(m=>m.name===name)&&Number.isFinite(at)&&now-at<120000))
 }
 async function caseOfficeAuth(s,b,get){if(!s.office)return {ok:true};if(!hex32(b.officeToken))return {ok:false};let g=await readJson(get,'office/'+s.office.id+'.json');if(!g)return {ok:false};let m=member(g.data,b.officeToken),c=g.data.cases.find(c=>c.id===s.office.caseId&&c.room===b.code&&!c.deletedAt);return {ok:!!c&&allowed(c,m),name:m?.name,memberId:m?.id}}
 
 module.exports=async(req,res)=>{res.setHeader('Cache-Control','no-store');if(req.method!=='POST')return res.status(405).json({error:'Použijte POST.'});let b=req.body;try{if(typeof b==='string')b=JSON.parse(b)}catch{return res.status(400).json({error:'Neplatný požadavek.'})}if(!b||typeof b!=='object')return res.status(400).json({error:'Neplatný požadavek.'});if(!process.env.BLOB_READ_WRITE_TOKEN)return res.status(503).json({error:'Úložiště není připojeno.'});try{const blob=await import('@vercel/blob');const put=blob.put,get=async(...args)=>{for(let attempt=0;;attempt++){try{return await blob.get(...args)}catch(e){let m=String(e?.message||'');if(attempt>=1||!/(timeout|temporar|network|fetch failed|ECONNRESET|503|502|504)/i.test(m))throw e;await new Promise(r=>setTimeout(r,350))}}};let now=Date.now();if(typeof b.action==='string'&&b.action.startsWith('office'))return await officeHandler(b,res,get,put,now);if(b.action==='create'){let code=randomBytes(16).toString('hex'),name=clean(b.name,32)||'Vyšetřovatel',s={start:now,interval:0,done:[],seen:[],notes:[],players:[name],events:['Tým založen']};await put('campaign/'+code+'.json',JSON.stringify(s),opts);return res.json({code,state:view(s,now)})}if(typeof b.code!=='string'||!/^[a-f0-9]{32}$/.test(b.code))return res.status(400).json({error:'Neplatný kód místnosti.'});const central=b.central===true;if(central&&!['get','chat','voicepresence','voicecall','voiceanswer','voiceend','voicepoll','voiceplay','voiceupload'].includes(b.action))return res.status(400).json({error:'Neplatná akce vysílačky.'});const key=(central?'office/':'campaign/')+b.code+'.json',audioPrefix=central?'office-audio/':'campaign-audio/';for(let i=0;i<7;i++){let g=await get(key,{access:'private',useCache:false});if(!g||!g.stream)return res.status(404).json({error:'Místnost nenalezena.'});let stored=JSON.parse(await new Response(g.stream).text()),s=stored;let auth;if(central){let m=member(stored,b.officeToken);auth={ok:!!m,name:m?.name,memberId:m?.id};if(auth.ok){s=stored.radio||{start:now,done:[],seen:[],notes:[],events:[],chat:[]};s.players=stored.members.map(m=>m.name);stored.radio=s}}else auth=await caseOfficeAuth(s,b,get);if(!auth.ok)return res.status(403).json({error:'Spis otevři ze své kanceláře. K úpravám potřebuješ souhlas vlastníka.'});if(auth.name)b.name=auth.name;let livePresence=null;
 if(central&&b.action==='voicepresence'){
- if(!b.offline)await put('office-presence/'+b.code+'/'+auth.memberId+'.json',JSON.stringify({at:now}),{...opts,allowOverwrite:true});
- livePresence=await centralPresence(get,b.code,stored.members,s.presence,now);
+ livePresence=await centralPresence(get,b.code,stored.members,s.presence,now,put,b.offline?null:auth.memberId);
  return res.json({state:{players:s.players,chat:s.chat||[],voice:{...voiceView(s,now),presence:livePresence}},message:'Stav připojení aktualizován.'});
 }
-if(central&&['get','voicepoll','voicecall','voiceanswer','voiceend','chat','voiceupload'].includes(b.action))livePresence=await centralPresence(get,b.code,stored.members,s.presence,now);
+if(central&&['get','voicepoll','voicecall','voiceanswer','voiceend','chat','voiceupload'].includes(b.action))livePresence=await centralPresence(get,b.code,stored.members,s.presence,now,put,auth.memberId);
 const stateView=()=>central?{players:s.players,chat:s.chat||[],voice:{...voiceView(s,now),presence:livePresence||{}}}:view(s,now);if(b.action==='get')return res.json({state:stateView()});if(central&&b.action==='chat'){b.doc='';b.radio=true}
 if(b.action==='hint')return res.json({hint:commanderHint(s,b,now)});
 if(b.action==='voicepoll')return res.json({voice:central?stateView().voice:voiceView(s,now)});
