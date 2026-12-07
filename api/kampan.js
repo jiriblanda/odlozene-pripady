@@ -183,6 +183,14 @@ async function officeHandler(b,res,get,put,now){
   if(b.action==='officecase'){
    if(b.module!=='pod-hladinou'||!['solo','shared'].includes(b.mode))return err(400,'Tento typ případu zatím není podporovaný.');if(o.cases.filter(c=>!c.deletedAt).length>=30)return err(409,'Limit 30 spisů.');if(o.cases.length>=150)return err(409,'Limit uložených spisů včetně koše.');
    if(!newCase){let room=newKey(),id=newKey();newCase={id,room,owner:m.id,mode:b.mode,collaborators:[],requests:[],advice:[],created:now};await saveNew('campaign/'+room+'.json',{start:now,interval:0,done:[],seen:[],notes:[],players:[m.name],events:['Spis převzat v kanceláři'],office:{id:b.officeId,caseId:id}})}o.cases.push(newCase)
+   }else if(b.action==='officedeleteall'){
+   if(b.confirm!==true||!Array.isArray(b.caseIds)||!b.caseIds.length||b.caseIds.length>30)return err(400,'Potvrď výběr her.');
+   const selected=[...new Set(b.caseIds)];
+   const targets=selected.map(id=>o.cases.find(x=>x.id===id&&!x.deletedAt));
+   if(targets.some(x=>!x||x.owner!==m.id))return err(409,'Výběr se změnil nebo obsahuje cizí spis. Obnov seznam.');
+   const rooms=await Promise.all(targets.map(x=>readJson(get,'campaign/'+x.room+'.json')));
+   if(rooms.some(x=>x?.data.justice?.verdict))return err(409,'Některý spis již byl uzavřen. Obnov seznam.');
+   for(const x of targets){x.deletedAt=now;x.requests=[];}
   }else if(b.action==='officedelete'){if(!c||c.owner!==m.id)return err(403,'Hru může odstranit pouze její zakladatel.');if(b.confirm!==true)return err(400,'Potvrď odstranění hry.');let room=await readJson(get,'campaign/'+c.room+'.json');if(room?.data.justice?.verdict)return err(409,'Uzavřený případ zůstává v archivu.');c.deletedAt=now;c.requests=[];
   }else if(b.action==='officerestore'){if(!c||!c.deletedAt||c.owner!==m.id)return err(403,'Hru může obnovit pouze její zakladatel.');if(o.cases.filter(x=>!x.deletedAt).length>=30)return err(409,'Limit 30 spisů.');delete c.deletedAt;
   }else if(b.action==='officerequest'){if(!c)return err(404,'Spis nenalezen.');if(!allowed(c,m)&&!c.requests.includes(m.id))c.requests.push(m.id)}
@@ -193,7 +201,7 @@ async function officeHandler(b,res,get,put,now){
   else if(b.action==='officechat'){let text=clean(b.text,1200);if(!text)return err(400,'Napiš zprávu.');o.chat=o.chat||[];if(o.chat.length>=1000)return err(409,'Limit zpráv.');o.chat.push({by:m.name,text,time:now})}
   else if(b.action!=='officejoin')return err(400,'Neznámá akce.');
   try{await put(key,JSON.stringify(o),{...opts,allowOverwrite:true,ifMatch:g.etag})}catch(e){if(e.name==='BlobPreconditionFailedError')continue;throw e}
-  return res.json({office:officeView(o,m),token:m.token,message:b.action==='officecase'?'Spis založen.':b.action==='officedelete'?'Hra přesunuta do koše.':b.action==='officerestore'?'Hra obnovena.':'Uloženo.'})
+  return res.json({office:officeView(o,m),token:m.token,message:b.action==='officecase'?'Spis založen.':b.action==='officedeleteall'?'Vybrané rozehrané hry přesunuty do koše.':b.action==='officedelete'?'Hra přesunuta do koše.':b.action==='officerestore'?'Hra obnovena.':'Uloženo.'})
  }
  return err(409,'Současná změna. Zkus akci znovu.')
 }
