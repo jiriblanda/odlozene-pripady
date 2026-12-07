@@ -20,7 +20,7 @@ function visible(s,now){let n=0;while(n<6&&s.done.includes(n))n++;return n}
 function voiceView(s,now){let c=s.voiceCall||null;if(c&&c.status!=='ended'&&(c.status==='ringing'?now-c.created>90000:now-(c.updated||c.created)>4*3600000))c={...c,status:'ended',reason:'Hovor vypršel.'};return {call:c,presence:Object.fromEntries(Object.entries(s.presence||{}).filter(([k,v])=>s.players.includes(k)&&Number.isFinite(v)&&now-v<70000)),serverTime:now}}
 function validSDP(x,type){return x&&x.type===type&&typeof x.sdp==='string'&&x.sdp.length<26000&&x.sdp.startsWith('v=0')}
 function voiceAction(s,b,now,who){if(!s.players.includes(who))return null;let c=voiceView(s,now).call;
-if(b.action==='voicepresence'){s.presence=s.presence||{};if(b.offline)delete s.presence[who];else if(!s.presence[who]||now-s.presence[who]>=22000)s.presence[who]=now;return 'Stav připojení aktualizován.'}
+if(b.action==='voicepresence'){s.presence=Object.assign(Object.create(null),s.presence||{});if(b.offline)delete s.presence[who];else if(!s.presence[who]||now-s.presence[who]>=22000)s.presence[who]=now;return 'Stav připojení aktualizován.'}
 if(b.action==='voicecall'){let to=clean(b.to,32);if(!s.players.includes(to)||to===who||!validSDP(b.offer,'offer'))return null;if(c&&c.status!=='ended')return 'Jiný hovor už probíhá.';s.voiceCall={id:randomBytes(12).toString('hex'),from:who,to,status:'ringing',offer:{type:'offer',sdp:b.offer.sdp},created:now,updated:now};return 'Vyzvánění.'}
 if(!c||c.id!==b.id||![c.from,c.to].includes(who))return null;
 if(b.action==='voiceanswer'){if(c.status!=='ringing'||c.to!==who||!validSDP(b.answer,'answer'))return null;s.voiceCall={...c,status:'accepted',answer:{type:'answer',sdp:b.answer.sdp},updated:now};return 'Hovor přijat.'}
