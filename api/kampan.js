@@ -163,7 +163,7 @@ function careerSummary(o,rooms){return o.members.map(m=>{
  return {id:m.id,name:m.name,serviceNo:'DKB-'+m.id.slice(0,8).toUpperCase(),rank:rank[1],rankIndex,points,rankMin:rank[0],next:next?{points:next[0],rank:next[1]}:null,stats,active,first,last,evaluation,history:history.sort((a,b)=>b.last-a.last)};
 })}
 
-function officeView(o,m){return {name:'Detektivní kancelář Blandovi',capacity:OFFICE_CAPACITY,members:o.members.map(x=>({id:x.id,name:x.name})),me:m.id,trash:o.cases.filter(c=>c.deletedAt&&c.owner===m.id).map(c=>({id:c.id,title:'Pod hladinou',deletedAt:c.deletedAt})),cases:o.cases.filter(c=>!c.deletedAt).map(c=>({id:c.id,title:'Pod hladinou',owner:c.owner,mode:c.mode,collaborators:c.collaborators,requests:c.requests,created:c.created,canWork:allowed(c,m),room:allowed(c,m)?c.room:undefined,advice:c.advice||[]})),chat:o.chat||[]}}
+function officeView(o,m){return {name:'Detektivní kancelář Blandovi',capacity:OFFICE_CAPACITY,admin:o.members[0]?.id===m.id,members:o.members.map(x=>({id:x.id,name:x.name})),me:m.id,trash:o.cases.filter(c=>c.deletedAt&&(c.owner===m.id||o.members[0]?.id===m.id)).map(c=>({id:c.id,title:'Pod hladinou',deletedAt:c.deletedAt})),cases:o.cases.filter(c=>!c.deletedAt).map(c=>({id:c.id,title:'Pod hladinou',owner:c.owner,mode:c.mode,collaborators:c.collaborators,requests:c.requests,created:c.created,canWork:allowed(c,m),room:allowed(c,m)?c.room:undefined,advice:c.advice||[]})),chat:o.chat||[]}}
 async function officeHandler(b,res,get,put,now){
  const err=(status,error)=>res.status(status).json({error}),saveNew=(k,v)=>put(k,JSON.stringify(v),opts);
  if(b.action==='officecreate'){let name=clean(b.name,32);if(!name)return err(400,'Zadej jméno.');let id=newKey(),token=newKey(),m={id:newKey(),name,token},o={members:[m],cases:[],chat:[]};await saveNew('office/'+id+'.json',o);return res.json({officeId:id,token,office:officeView(o,m)})}
@@ -187,12 +187,12 @@ async function officeHandler(b,res,get,put,now){
    if(b.confirm!==true||!Array.isArray(b.caseIds)||!b.caseIds.length||b.caseIds.length>30)return err(400,'Potvrď výběr her.');
    const selected=[...new Set(b.caseIds)];
    const targets=selected.map(id=>o.cases.find(x=>x.id===id&&!x.deletedAt));
-   if(targets.some(x=>!x||x.owner!==m.id))return err(409,'Výběr se změnil nebo obsahuje cizí spis. Obnov seznam.');
+   if(targets.some(x=>!x||(x.owner!==m.id&&o.members[0]?.id!==m.id)))return err(409,'Výběr se změnil nebo obsahuje cizí spis. Obnov seznam.');
    const rooms=await Promise.all(targets.map(x=>readJson(get,'campaign/'+x.room+'.json')));
    if(rooms.some(x=>x?.data.justice?.verdict))return err(409,'Některý spis již byl uzavřen. Obnov seznam.');
    for(const x of targets){x.deletedAt=now;x.requests=[];}
-  }else if(b.action==='officedelete'){if(!c||c.owner!==m.id)return err(403,'Hru může odstranit pouze její zakladatel.');if(b.confirm!==true)return err(400,'Potvrď odstranění hry.');let room=await readJson(get,'campaign/'+c.room+'.json');if(room?.data.justice?.verdict)return err(409,'Uzavřený případ zůstává v archivu.');c.deletedAt=now;c.requests=[];
-  }else if(b.action==='officerestore'){if(!c||!c.deletedAt||c.owner!==m.id)return err(403,'Hru může obnovit pouze její zakladatel.');if(o.cases.filter(x=>!x.deletedAt).length>=30)return err(409,'Limit 30 spisů.');delete c.deletedAt;
+  }else if(b.action==='officedelete'){if(!c||(c.owner!==m.id&&o.members[0]?.id!==m.id))return err(403,'Hru může odstranit její zakladatel nebo zakladatel kanceláře.');if(b.confirm!==true)return err(400,'Potvrď odstranění hry.');let room=await readJson(get,'campaign/'+c.room+'.json');if(room?.data.justice?.verdict)return err(409,'Uzavřený případ zůstává v archivu.');c.deletedAt=now;c.requests=[];
+  }else if(b.action==='officerestore'){if(!c||!c.deletedAt||(c.owner!==m.id&&o.members[0]?.id!==m.id))return err(403,'Hru může obnovit její zakladatel nebo zakladatel kanceláře.');if(o.cases.filter(x=>!x.deletedAt).length>=30)return err(409,'Limit 30 spisů.');delete c.deletedAt;
   }else if(b.action==='officerequest'){if(!c)return err(404,'Spis nenalezen.');if(!allowed(c,m)&&!c.requests.includes(m.id))c.requests.push(m.id)}
   else if(b.action==='officeapprove'){if(!c||c.owner!==m.id)return err(403,'Spolupráci povoluje vlastník spisu.');let id=b.memberId;if(!c.requests.includes(id)||!o.members.some(x=>x.id===id))return err(400,'Žádost nenalezena.');c.requests=c.requests.filter(x=>x!==id);if(b.approve===true&&!c.collaborators.includes(id))c.collaborators.push(id)}
   else if(b.action==='officegrant'){if(!c||c.owner!==m.id)return err(403,'Přístup povoluje vlastník spisu.');let id=b.memberId;if(id===m.id||!o.members.some(x=>x.id===id))return err(400,'Neplatný člen týmu.');if(!c.collaborators.includes(id))c.collaborators.push(id);c.requests=c.requests.filter(x=>x!==id)}
