@@ -61,13 +61,13 @@ function voiceUI(){let bar=V('voice-bar');if(!bar)return;bar.hidden=!voiceRoom;i
  V('voice-call').hidden=active||incoming;V('voice-call').disabled=!other.length||!!recorder||recordPending||!!(c&&c.status!=='ended');
  V('voice-accept').hidden=!incoming;V('voice-accept').disabled=!!recorder||recordPending;V('voice-decline').hidden=!incoming;V('voice-hang').hidden=!active&&!outgoing;V('voice-mute').hidden=!x;V('voice-volume').hidden=!x;
  V('voice-mute').textContent=x&&x.stream.getAudioTracks().some(t=>t.enabled)?'Vypnout mikrofon':'Zapnout mikrofon';
- V('voice-status').textContent=incoming?'Příchozí hovor: '+c.from:voiceStatus||(x?'Hlasové spojení':other.length?online.length?'Spoluhráč nedávno aktivní':'Spoluhráč není potvrzen jako připojený':'Pozvi spoluhráče do místnosti.');
+ V('voice-status').textContent=incoming?'Příchozí hovor: '+c.from:voiceStatus||(x?'Hlasové spojení':other.length?online.length?online.length+' / '+other.length+' kolegů nedávno aktivních':'Žádný další kolega není potvrzen jako připojený':'Pozvi kolegu do místnosti.');
  radioModeUI();let recording=recorder&&recorder.state==='recording';
  V('radio-hold').disabled=!!x||voiceStarting||!!recordBlob||clipSending||(!!recorder&&recordMode!=='hold');
  V('radio-toggle').disabled=!!x||voiceStarting||!!recordBlob||clipSending||recordPending||!!(recording&&recordMode==='hold');
  V('radio-hold').textContent=recordMode==='hold'&&(recording||recordPending)?'Pusť pro ukončení':'Podrž a mluv';
  V('radio-toggle').textContent=recording?'Ukončit nahrávání':'Nahrát zprávu';
- V('radio-status').textContent=recordPending?'Žádám o mikrofon…':recording?'Nahrávám (nejvýše 30 s).':clipSending?'Odesílám nahrávku…':recordBlob?'Nahrávka připravena. Poslechni, odešli nebo zahoď.':'Vysílačka · hlasové zprávy';
+ V('radio-status').textContent=recordPending?'Žádám o mikrofon…':recording?'Nahrávám (nejvýše 30 s).':clipSending?'Odesílám nahrávku…':recordBlob?'Nahrávka připravena. Poslechni, odešli nebo zahoď.':centralVoice?'Vysílačka · zprávy pro celý tým':'Vysílačka · hlasové zprávy';
  V('radio-preview').hidden=!recordBlob;V('radio-send').disabled=clipSending;V('radio-discard').disabled=clipSending;
 }
 async function getVoiceMic(){if(!navigator.mediaDevices?.getUserMedia)throw Error('Mikrofon vyžaduje bezpečné připojení HTTPS a podporovaný prohlížeč.');return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false})}
