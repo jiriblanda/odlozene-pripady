@@ -69,7 +69,7 @@ The browser must not read or write this private room tree directly. The server u
     "$roomId": {
       ".read": false,
       ".write": false,
-      ".indexOn": ["createdAt"]
+      "events": { ".indexOn": ["createdAt"] }
     }
   }
 }
