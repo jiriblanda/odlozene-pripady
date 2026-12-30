@@ -15,6 +15,7 @@ const EVENT_TYPES = new Set([
   'hypothesis.created',
   'link.created',
   'note.added',
+  'note.updated',
   'location.checked',
   'verdict.submitted'
 ]);
